@@ -21,9 +21,8 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from steam.client import SteamClient
-
 from . import db, diff, news, probes
+from .ws_transport import WebSocketSteamClient
 
 log = logging.getLogger("collector")
 
@@ -57,7 +56,9 @@ WATCH_EVERY_S = 120
 class Collector:
     def __init__(self, conn):
         self.conn = conn
-        self.client = SteamClient()
+        # Steam refuses anonymous logons over TCP since 2026-12-15: connect
+        # over WebSocket instead (see ws_transport).
+        self.client = WebSocketSteamClient()
         self.running = True
         self.last_players = 0.0
         self.last_details = 0.0

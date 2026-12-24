@@ -187,6 +187,34 @@ if systemctl is-active --quiet steamtrack; then
     fi
 fi
 
+# --- 2b. Collector: is it actually working? --------------------------------
+
+# The 2026-12-16..24 outage slipped past section 2 for 8 days. Steam refused
+# the anonymous logon (Valve dropped TCP), the collector crashed at startup and
+# systemd restarted it every minute: the journal was therefore ALWAYS fresh
+# (one traceback per minute), and between restarts the unit was "activating",
+# not "active", so section 2 did not even look.
+# Lesson: a journal that moves is not proof of work. Look instead for lines
+# only a connected collector writes: a changelist (every few seconds, Steam
+# never stops changing) or the "actif :" summary of quiet periods. Neither for
+# WORK_S = it no longer does its job, whatever the reason. Alert only:
+# restarting does not cure a refusal from Steam, and systemd already loops.
+WORK_S="${STEAMTRACK_WORK_S:-1800}"
+
+if systemctl is-enabled --quiet steamtrack 2>/dev/null \
+   && (( $(cut -d. -f1 /proc/uptime) > WORK_S )); then
+    travail=$(journalctl -u steamtrack --since "-${WORK_S}s" -o cat --no-pager 2>/dev/null \
+              | grep -cE 'INFO +(changelist |actif :)' || true)
+    if (( travail == 0 )); then
+        derniere=$(journalctl -u steamtrack --since "-${WORK_S}s" -o cat --no-pager 2>/dev/null \
+                   | grep -E '^[A-Za-z.]*(Error|Exception|Timeout)\b' | tail -n1 | cut -c1-160 || true)
+        alerte collecteur-sans-travail \
+            "the collector has processed no changelist for $((WORK_S/60)) min (systemd state: $(systemctl is-active steamtrack || true)). Last error: ${derniere:-none}. See 'journalctl -u steamtrack -n 40'."
+    else
+        alerte_resolue collecteur-sans-travail
+    fi
+fi
+
 # --- 3. API locale ---------------------------------------------------------
 
 # Sondee AVANT le tunnel : si l'API est morte, la sonde du tunnel echouerait
